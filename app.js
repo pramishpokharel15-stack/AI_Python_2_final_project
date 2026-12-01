@@ -18,7 +18,7 @@
   const ENEMIES = [
     { id: "chaser", name: "Chaser", zone: 1, hp: 26, speed: 5, damage: 1, icon: "●", color: "#ff718f", attack: "Melee", difficulty: "Easy", size: 13, pattern: "chase", description: "Follows the player directly.", special: "Persistent pursuit.", tip: "Keep moving and turn sharply when it gets close." },
     { id: "dasher", name: "Dasher", zone: 2, hp: 28, speed: 5, damage: 1, icon: "➤", color: "#ffad67", attack: "Charging", difficulty: "Medium", size: 12, pattern: "charge", description: "Locks onto your position, warns, then charges.", special: "Long telegraphed dash.", tip: "Wait for its line warning, then dodge sideways." },
-    { id: "stot", name: "Stot", zone: 1, hp: 3, speed: 6, damage: 1, icon: "·", color: "#fff08a", attack: "Melee", difficulty: "Easy", size: 8, pattern: "stot", description: "Moves quickly toward your position when it spawns, then exits.", special: "Never fires or follows you.", tip: "Move after it picks its destination." },
+    { id: "stot", name: "Stot", zone: 1, hp: 3, speed: 12, damage: 1, icon: "·", color: "#fff08a", attack: "Melee", difficulty: "Easy", size: 8, pattern: "stot", description: "Charges toward your spawn-time position, then continues straight until it exits.", special: "Never fires or follows you.", tip: "Move after it picks its destination." },
     { id: "shooter", name: "Shooter", zone: 1, hp: 34, speed: 4, damage: 1, icon: "✦", color: "#c796ff", attack: "Ranged", difficulty: "Medium", size: 14, pattern: "shoot", description: "Moves around the arena while firing aimed projectiles.", special: "Single aimed shots.", tip: "Move perpendicular to the incoming shot." },
     { id: "spinner", name: "Spinner", zone: 1, hp: 36, speed: 0, damage: 1, icon: "✳", color: "#66d9ff", attack: "Area", difficulty: "Medium", size: 15, pattern: "spin", description: "Circles the arena while firing rings of projectiles.", special: "Radial volleys.", tip: "Find a gap between bullets before the ring spreads." },
     { id: "bouncer", name: "Bouncer", zone: 1, hp: 35, speed: 5, damage: 1, icon: "◈", color: "#72efb3", attack: "Melee", difficulty: "Medium", size: 12, pattern: "bounce", description: "Ricochets around the box on a hard-to-predict path.", special: "Wall rebounds.", tip: "Track its direction and avoid the next wall turn." },
@@ -266,7 +266,7 @@
     skipStreak: 0,
     currentHp: 3,
     autoDodgeEnabled: false,
-    musicVolume: 35,
+    showEndlessWarning: true,
     soundVolume: 55,
     muted: false,
     keybinds: { ...defaultKeybinds }
@@ -297,10 +297,11 @@
     normalized.continueWave = Math.max(1, Math.min(10, Number(normalized.continueWave) || 1));
     normalized.skipStreak = Math.max(0, Math.min(3, Math.floor(Number(normalized.skipStreak) || 0)));
     normalized.currentHp = Number.isFinite(Number(normalized.currentHp)) ? Math.max(0, Number(normalized.currentHp)) : 3;
-    normalized.musicVolume = Math.max(0, Math.min(100, Number(normalized.musicVolume) || 0));
+    delete normalized.musicVolume;
     normalized.soundVolume = Math.max(0, Math.min(100, Number(normalized.soundVolume) || 0));
     normalized.muted = Boolean(normalized.muted);
     normalized.autoDodgeEnabled = Boolean(normalized.autoDodgeEnabled);
+    normalized.showEndlessWarning = Boolean(normalized.showEndlessWarning);
     for (const key of Object.keys(normalized.currencies)) {
       const value = Number(normalized.currencies[key]);
       normalized.currencies[key] = Number.isFinite(value) ? Math.max(0, value) : 0;
@@ -471,44 +472,11 @@
   }
 
   let audioContext;
-  let musicGain;
-  let musicOscillator;
-  let musicHarmony;
-  let musicIntensity = 0.12;
   function ensureAudio() {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
-    if (!audioContext) {
-      audioContext = new AudioContext();
-      musicGain = audioContext.createGain();
-      musicGain.gain.value = 0;
-      musicGain.connect(audioContext.destination);
-      musicOscillator = audioContext.createOscillator();
-      musicHarmony = audioContext.createOscillator();
-      musicOscillator.type = "triangle";
-      musicHarmony.type = "sine";
-      musicOscillator.frequency.value = 110;
-      musicHarmony.frequency.value = 164.81;
-      musicOscillator.connect(musicGain);
-      musicHarmony.connect(musicGain);
-      musicOscillator.start();
-      musicHarmony.start();
-      updateMusic();
-    }
+    if (!audioContext) audioContext = new AudioContext();
     if (audioContext.state === "suspended") audioContext.resume();
-  }
-  function updateMusic() {
-    if (!audioContext || !musicGain) return;
-    const now = audioContext.currentTime;
-    const volume = save.muted ? 0 : Number(save.musicVolume) / 100;
-    const level = Math.max(0.08, musicIntensity);
-    musicOscillator.frequency.setTargetAtTime(82 + level * 92, now, 0.8);
-    musicHarmony.frequency.setTargetAtTime(123 + level * 130, now, 0.8);
-    musicGain.gain.setTargetAtTime(volume * (0.008 + level * 0.025), now, 1.1);
-  }
-  function setMusicForWave(wave) {
-    musicIntensity = wave <= 0 ? 0.1 : wave <= 3 ? 0.18 : wave <= 6 ? 0.48 : wave <= 9 ? 0.78 : 1;
-    updateMusic();
   }
   function playTone(frequency, duration = 0.09, type = "sine") {
     if (save.muted || Number(save.soundVolume) <= 0) return;
@@ -526,32 +494,34 @@
     oscillator.start(now);
     oscillator.stop(now + duration);
   }
-  function setVolume(kind, value) {
-    save[kind] = Number(value);
-    document.querySelectorAll(kind === "musicVolume" ? "#musicVolume" : "#soundVolume").forEach(input => { input.value = String(value); });
+  function setVolume(value) {
+    save.soundVolume = Number(value);
+    document.querySelectorAll("#soundVolume").forEach(input => { input.value = String(value); });
     persist();
-    updateMusic();
   }
   function setMute(value) {
     save.muted = Boolean(value);
     document.querySelectorAll("#muteSound").forEach(input => { input.checked = save.muted; });
     persist();
-    updateMusic();
+  }
+  function setEndlessWarning(value) {
+    save.showEndlessWarning = Boolean(value);
+    document.querySelectorAll("[data-endless-warning-toggle]").forEach(input => { input.checked = save.showEndlessWarning; });
+    persist();
   }
   function connectVolumeControls() {
-    document.querySelectorAll("#musicVolume").forEach(input => {
-      input.value = String(save.musicVolume);
-      input.addEventListener("input", () => setVolume("musicVolume", input.value));
-    });
     document.querySelectorAll("#soundVolume").forEach(input => {
       input.value = String(save.soundVolume);
-      input.addEventListener("input", () => setVolume("soundVolume", input.value));
+      input.addEventListener("input", () => setVolume(input.value));
     });
     document.querySelectorAll("#muteSound").forEach(input => {
       input.checked = save.muted;
       input.addEventListener("change", () => setMute(input.checked));
     });
-    document.addEventListener("pointerdown", ensureAudio, { once: true });
+    document.querySelectorAll("[data-endless-warning-toggle]").forEach(input => {
+      input.checked = save.showEndlessWarning;
+      input.addEventListener("change", () => setEndlessWarning(input.checked));
+    });
   }
   const navMenuButton = document.getElementById("navMenuButton");
   const mainNav = document.getElementById("mainNav");
@@ -580,12 +550,8 @@
   if (document.body.dataset.page === "shop") {
     connectResetButton();
     connectZoneWaveReset();
-    musicIntensity = 0.1;
-    updateMusic();
     renderShop();
   } else if (document.body.dataset.page === "endless") {
-    musicIntensity = 0.1;
-    updateMusic();
     const s = endlessSave.stats;
     const setText = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
     setText("endlessHighWave", s.highWave);
@@ -864,7 +830,7 @@
     const autoDodgeSetting = document.getElementById("autoDodgeSetting");
     const autoDodgeToggle = document.getElementById("autoDodgeToggle");
     const player = { x: 400, y: 440, vx: 0, vy: 0, hp: 3, maxHp: 3, radius: 28, invulnerable: 0, adminInvincible: false, attackCooldown: 0, dashTime: 0, dashCooldown: 0, pulseCooldown: 0, deflectionCooldown: 0, phaseCooldown: 0, slowCooldown: 0, shieldHits: 0, livesUsed: 0, slowTime: 0, slowedTime: 0, phaseTime: 0, poisonTime: 0, poisonTick: 0, touchTarget: null };
-    const run = { mode: "campaign", state: "idle", wave: save.continueWave, zone: save.zone, paused: false, clock: 0, waveSpawns: [], transitionTimer: 0, enemies: [], shots: [], boss: null, bossAttack: 0, bossAttackStep: 0, bossTell: null, bossLaser: null, hazards: [], rapidShots: 0, rapidClock: 0, toastTimer: 0, rebind: null, bossEnabled: true, difficultyScaling: true, spawnRateScale: 1, maxEnemiesScale: 1, adminBossHp: null, endlessSkipStreak: 0 };
+    const run = { mode: "campaign", state: "idle", wave: save.continueWave, zone: save.zone, paused: false, clock: 0, waveSpawns: [], transitionTimer: 0, enemies: [], shots: [], boss: null, bossAttack: 0, bossAttackStep: 0, bossTell: null, bossLaser: null, hazards: [], rapidShots: 0, rapidClock: 0, toastTimer: 0, rebind: null, bossEnabled: true, difficultyScaling: true, spawnRateScale: 1, maxEnemiesScale: 1, endlessSkipStreak: 0 };
     const held = new Set();
     let lastFrame = 0;
     let animationId = 0;
@@ -1147,7 +1113,6 @@
           save.currentHp = player.hp; persist(); announce("Test scenario reset");
         } else if (action === "show-stats") updateAdminStats();
         else if (action === "endless-start") {
-          run.adminBossHp = Math.max(10, adminNumber("adminEndlessBossHp") || 60);
           run.spawnRateScale = Math.max(0.5, Math.min(3, adminNumber("adminSpawnRateScale") || 1));
           run.maxEnemiesScale = Math.max(0.5, Math.min(2, adminNumber("adminMaxEnemyScale") || 1));
           startEndlessWave(Math.max(1, adminNumber("adminEndlessWave") || 1));
@@ -1155,8 +1120,7 @@
         } else if (action === "endless-boss") {
           ensureAdminWave();
           if (run.mode !== "endless") startEndlessWave(Math.max(1, adminNumber("adminEndlessWave") || 1));
-          run.adminBossHp = Math.max(10, adminNumber("adminEndlessBossHp") || 60);
-          startEndlessBoss();
+          startEndlessBoss(Math.max(10, adminNumber("adminEndlessBossHp") || 60));
         } else if (action === "endless-boss-off" || action === "endless-boss-on") {
           run.bossEnabled = action === "endless-boss-on";
           announce(run.bossEnabled ? "Endless bosses enabled" : "Endless bosses disabled");
@@ -1212,7 +1176,7 @@
         const ratio = Math.max(0, run.boss.hp / run.boss.maxHp);
         document.getElementById("bossFill").style.width = `${ratio * 100}%`;
         document.getElementById("bossLabel").textContent = `${Math.ceil(run.boss.hp)} / ${run.boss.maxHp}`;
-        bossHud.querySelector("span").textContent = currentZone().boss.toUpperCase();
+        bossHud.querySelector("span").textContent = (run.boss.name || currentZone().boss).toUpperCase();
       }
       const heading = document.getElementById("zoneHeading");
       heading.textContent = `ZONE ${String(run.zone).padStart(2, "0")} · ${currentZone().name.toUpperCase()}`;
@@ -1274,7 +1238,6 @@
       save.currentHp = player.hp;
       save.continueWave = run.wave;
       persist();
-      setMusicForWave(run.wave);
       setStateLabel("GET READY");
       drawHud();
       hideOverlay();
@@ -1306,15 +1269,15 @@
     function addVolumeControls(container) {
       const row = document.createElement("div");
       row.className = "settings-row overlay-settings";
-      [["Music", "musicVolume", save.musicVolume], ["Effects", "soundVolume", save.soundVolume]].forEach(item => {
+      [["Effects", save.soundVolume]].forEach(item => {
         const label = document.createElement("label");
         label.textContent = `${item[0]} `;
         const input = document.createElement("input");
         input.type = "range";
         input.min = "0";
         input.max = "100";
-        input.value = String(item[2]);
-        input.addEventListener("input", () => setVolume(item[1], input.value));
+        input.value = String(item[1]);
+        input.addEventListener("input", () => setVolume(input.value));
         label.append(input);
         row.append(label);
       });
@@ -1326,6 +1289,15 @@
       mute.addEventListener("change", () => setMute(mute.checked));
       muteLabel.append(mute, document.createTextNode(" Mute all"));
       row.append(muteLabel);
+      const warningLabel = document.createElement("label");
+      warningLabel.className = "mute-setting";
+      const warning = document.createElement("input");
+      warning.type = "checkbox";
+      warning.dataset.endlessWarningToggle = "";
+      warning.checked = save.showEndlessWarning;
+      warning.addEventListener("change", () => setEndlessWarning(warning.checked));
+      warningLabel.append(warning, document.createTextNode(" Show Zone 1 Endless warning"));
+      row.append(warningLabel);
       if (upgradeLevel("autoDodge") > 0) {
         const autoDodgeLabel = document.createElement("label");
         autoDodgeLabel.className = "mute-setting";
@@ -1352,7 +1324,21 @@
     function showHowToPlay(backAction) {
       const extra = document.createElement("div");
       extra.className = "guide-copy";
-      extra.textContent = `Move with WASD or the arrow keys; on touch screens, drag inside the arena. Press ${formatKey(save.keybinds.attack)} to fire at the nearest enemy or boss. Stot moves quickly toward your spawn-time position, never shoots, and exits shortly after arrival. Merger appears in Zone 3 Wave 5 and wanders; touching it triggers the nearest compatible merge. Merge Repulser also triggers merges on contact. Five Stot tokens buy an extra heart. Collect 10 Merger tokens to unlock the Merge Lab, then spend 200 Chaser tokens to unlock Auto-dodge. Toggle Auto-dodge in Settings & audio to turn its threat avoidance off or on. Dodge other contact attacks, warning lines, blasts, and enemy projectiles. Survive ten waves per zone; older enemy types stay in the spawn pool as you progress. Use ${formatKey(save.keybinds.dash)} to dash; ${formatKey(save.keybinds.slowMotion)} slows time, ${formatKey(save.keybinds.energyPulse)} pulses nearby threats, ${formatKey(save.keybinds.deflection)} deflects projectiles, and ${formatKey(save.keybinds.phaseShift)} activates phase shift when each ability is unlocked. Press ${formatKey(save.keybinds.skipWave)} during a regular wave to start the next wave without removing the current wave's enemies or spawns; up to three waves can overlap. A full clear resets the skip limit. Boss waves cannot be skipped. Press ${formatKey(save.keybinds.pause)} or the Pause button to pause; the game also pauses when you leave the tab. Boss attacks only hurt the player; use your own projectiles to damage bosses. The shop contains upgrades, the discovered-enemy index, currencies, and merge recipes. Health, tokens, upgrades, discoveries, settings, and progress are saved in this browser; use Save code settings to back them up or transfer them.`;
+      const sections = [
+        ["Movement and combat", `Move with WASD or the arrow keys, or drag inside the arena on a touch screen. Press ${formatKey(save.keybinds.attack)} to fire at the nearest enemy or boss.`],
+        ["Abilities and waves", `Use ${formatKey(save.keybinds.dash)} to dash, ${formatKey(save.keybinds.slowMotion)} for slow motion, ${formatKey(save.keybinds.energyPulse)} for an energy pulse, ${formatKey(save.keybinds.deflection)} to deflect shots, and ${formatKey(save.keybinds.phaseShift)} to phase shift when unlocked. Press ${formatKey(save.keybinds.skipWave)} during a regular wave to start the next wave without clearing current enemies or spawns. Up to three waves can overlap; a full clear resets the skip limit. Boss waves cannot be skipped.`],
+        ["Stay safe", "Dodge contact attacks, warning lines, blasts, and enemy projectiles. Boss attacks can hurt you; your own projectiles damage bosses."],
+        ["Enemies and tokens", "Enemies award a token when they exit. Stot moves twice as fast toward the position you were in when it spawned, then continues straight until it exits. Merger wanders from Zone 3 Wave 5 and can merge with compatible enemies; Merge Repulser also triggers merges on contact."],
+        ["Progress and upgrades", "Survive ten waves per zone. Older enemy types remain in the spawn pool as you progress. Spend matching tokens in the shop for upgrades; five Stot tokens buy an extra heart. Collect 10 Merger tokens to unlock the Merge Lab, then spend 200 Chaser tokens to unlock Auto-dodge. Toggle Auto-dodge in Settings & audio."],
+        ["Pause and save", `Press ${formatKey(save.keybinds.pause)} or the Pause button to pause; the game also pauses when you leave the tab. Health, tokens, upgrades, discoveries, settings, and progress save in this browser. Use Save code settings to back up or transfer your progress.`]
+      ];
+      sections.forEach(([heading, text]) => {
+        const paragraph = document.createElement("p");
+        const strong = document.createElement("strong");
+        strong.textContent = `${heading}: `;
+        paragraph.append(strong, document.createTextNode(text));
+        extra.append(paragraph);
+      });
       showOverlay("How to Play", "", [{ label: "Back", action: backAction, secondary: true }], "GAME GUIDE", extra);
     }
     function openKeybindSettings() {
@@ -1408,15 +1394,15 @@
       endlessSave.stats.highWave = Math.max(endlessSave.stats.highWave, run.wave);
       persistEndlessSave();
     }
-    function startEndlessBoss() {
+    function startEndlessBoss(hpOverride = null) {
       if (!run.bossEnabled) return;
       const base = ENEMY_BY_ID[`boss${Math.min(5, 1 + Math.floor((run.wave - 1) / 10))}`];
       const variants = ["Armored", "Laser", "Rapid", "Summoner", "Fusion"];
       const variant = variants[(run.wave - 1) % variants.length];
       const tier = 1 + Math.floor(run.wave / 10) * 0.16;
-      const hp = run.adminBossHp !== null ? run.adminBossHp : Math.min(1600, Math.ceil((base?.hp || 60) * tier * (1 + run.wave * 0.018)));
+      const hp = hpOverride !== null ? hpOverride : Math.min(1600, Math.ceil((base?.hp || 60) * tier * (1 + run.wave * 0.018)));
       run.boss = {
-        x: 400, y: 210, radius: 43, hp, maxHp: hp, color: base?.color || "#ff698f",
+        x: 400, y: 210, radius: 43, hp, maxHp: hp, color: base?.color || "#ff698f", name: base?.name || "Orbital Guardian",
         age: 0, speed: Math.min(95, (base?.speedStat || 35) * (variant === "Rapid" ? 1.45 : 1) * tier),
         variant, endless: true
       };
@@ -1424,7 +1410,6 @@
       run.bossAttack = 0.65;
       run.bossAttackStep = 0;
       run.bossLaser = null;
-      setMusicForWave(10);
       setStateLabel("ENDLESS BOSS");
       announce(`${variant} Guardian entered · Wave ${run.wave}`);
       drawHud();
@@ -1464,7 +1449,6 @@
       save.currentHp = player.hp;
       endlessSave.stats.highWave = Math.max(endlessSave.stats.highWave, run.wave);
       persistEndlessSave();
-      setMusicForWave(Math.min(10, run.wave));
       setStateLabel("ENDLESS GET READY");
       drawHud();
       hideOverlay();
@@ -1487,7 +1471,6 @@
       persistEndlessRunStats();
       run.state = "transition";
       run.transitionTimer = 1.8;
-      setMusicForWave(0);
       setStateLabel("WAVE CLEAR");
       announce(`Endless wave ${run.wave} clear · +${bonus} Chaser`);
     }
@@ -1498,15 +1481,26 @@
       run.enemies = [];
       run.shots = [];
       run.boss = null;
-      setMusicForWave(0);
       setStateLabel("ENDLESS");
       const stats = endlessSave.stats;
       const cosmetics = endlessSave.cosmetics.length ? endlessSave.cosmetics.join(", ") : "None yet";
+      const start = () => startEndlessWave(1);
+      const beginEndless = () => {
+        if (save.zone === 1 && save.showEndlessWarning) {
+          showOverlay("Endless Mode Warning", "Endless Mode is designed for more experienced players. You are still in Zone 1.", [
+            { label: "Start Endless", action: start },
+            { label: "Don't show again", action: () => { setEndlessWarning(false); start(); }, secondary: true },
+            { label: "Back", action: showEndlessMenu, secondary: true }
+          ], "ARE YOU READY?");
+          return;
+        }
+        start();
+      };
       const extra = document.createElement("div");
       extra.className = "guide-copy";
       extra.innerHTML = `<strong>High score:</strong> Wave ${stats.highWave}<br><strong>Highest boss:</strong> ${stats.highestBoss}<br><strong>Total enemies encountered:</strong> ${stats.totalEnemiesEncountered}<br><strong>Cosmetics:</strong> ${cosmetics}`;
       showOverlay("Endless Mode", "Survive an expanding stream of enemies. Every wave contains a boss, and waves continue without limit.", [
-        { label: "Play Endless Mode", action: () => startEndlessWave(stats.highWave > 0 ? 1 : 1) },
+        { label: "Play Endless Mode", action: beginEndless },
         { label: "Records & achievements", action: showEndlessRecords, secondary: true },
         { label: "Endless upgrades", action: showEndlessUpgrades, secondary: true },
         { label: "Back to Main Menu", action: mainMenu, secondary: true }
@@ -1554,7 +1548,6 @@
       run.enemies = [];
       run.shots = [];
       run.boss = null;
-      setMusicForWave(0);
       syncAutoDodgeSetting();
       setStateLabel("READY");
       document.getElementById("pauseButton").textContent = "Pause";
@@ -1571,9 +1564,9 @@
         { label: "Settings & sound", action: () => {
           const extra = document.createElement("div");
           addVolumeControls(extra);
-          showOverlay("Settings & sound", "Toggle Auto-dodge here after unlocking it in the Merge Lab. Music intensity rises with the wave and calms in the shop.", [{ label: "Back to menu", action: mainMenu, secondary: true }], "SETTINGS", extra);
+          showOverlay("Settings & sound", "Adjust sound effects, toggle Auto-dodge after unlocking it in the Merge Lab, and choose whether to show the Zone 1 Endless Mode warning.", [{ label: "Back to menu", action: mainMenu, secondary: true }], "SETTINGS", extra);
         }, secondary: true },
-        { label: "Credits", action: () => menuSection("Credits", "Music and sound effects: original synthesized tones created in your browser. Images and visual assets: original canvas-drawn shapes. External libraries and APIs: none. Audio uses the browser Web Audio API; progress uses local storage.", "MADE FOR THE BOX"), secondary: true }
+        { label: "Credits", action: () => menuSection("Credits", "Sound effects: original synthesized tones created in your browser. Images and visual assets: original canvas-drawn shapes. External libraries and APIs: none. Audio uses the browser Web Audio API; progress uses local storage.", "MADE FOR THE BOX"), secondary: true }
       ];
       if (testerMode) buttons.splice(2, 0, { label: "Admin Panel", action: openAdminPanel, secondary: true });
       showOverlay("Ready when you are.", `Zone ${run.zone}, wave ${save.continueWave} is next. Your current ${Math.ceil(save.currentHp)} HP carries forward.`, buttons, "A SMALL BOX. A BIG PROBLEM.");
@@ -1587,7 +1580,6 @@
       persist();
       run.state = "transition";
       run.transitionTimer = 1.7;
-      setMusicForWave(0);
       setStateLabel("WAVE CLEAR");
       drawHud();
       announce(`Wave ${run.wave} clear · next wave soon`);
@@ -1621,7 +1613,6 @@
       if (run.wave < 10) addWaveSpawner(run.wave);
       else startBoss();
       if (run.wave < 10) {
-        setMusicForWave(run.wave);
         setStateLabel(`WAVE ${run.wave} STACKED`);
       }
       drawHud();
@@ -1666,7 +1657,6 @@
         save.continueWave = 1;
       }
       persist();
-      setMusicForWave(0);
       setStateLabel("BOSS DEFEATED");
       playTone(880, 0.35, "triangle");
       if (clearedZone < ZONES.length) {
@@ -1687,7 +1677,6 @@
     function loseGame() {
       run.state = "defeat";
       run.shots = [];
-      setMusicForWave(0);
       setStateLabel("RUN OVER");
       playTone(150, 0.35, "sawtooth");
       if (run.mode === "endless") {
@@ -1786,7 +1775,10 @@
         earthquakeIn: 4, shotsFired: 0, gravityPulseTime: 0, gravityPulseTick: 0,
         splitGeneration: 0
       };
-      if (data.pattern === "stot") enemy.stotTarget = { x: player.x, y: player.y };
+      if (data.pattern === "stot") {
+        const dx = player.x - x, dy = player.y - y, length = Math.hypot(dx, dy) || 1;
+        enemy.stotDirection = { x: dx / length, y: dy / length };
+      }
       if (data.pattern === "merger") enemy.wanderTarget = { x: 55 + Math.random() * 690, y: 55 + Math.random() * 690 };
       if (data.pattern === "bounce") {
         enemy.vx = (Math.random() < 0.5 ? -1 : 1) * enemy.speed;
@@ -1811,7 +1803,6 @@
       run.bossAttack = 0.8;
       run.bossAttackStep = 0;
       run.bossLaser = null;
-      setMusicForWave(10);
       setStateLabel("BOSS FIGHT");
       discoverBoss(bossData);
       announce(`${zone.boss} entered the box`);
@@ -2079,29 +2070,14 @@
       const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
       const cooldown = value => value * (enemy.cooldownScale || 1);
       const slow = player.slowTime > 0 ? 0.42 : 1;
-      const stotReadyToLeave = data.pattern === "stot" && enemy.stotArrived && enemy.age - enemy.stotArrivedAt > 0.55;
-      if (!enemy.leaving && (enemy.age > enemy.leaveTimer || stotReadyToLeave)) beginLeaving(enemy);
+      if (!enemy.leaving && data.pattern !== "stot" && enemy.age > enemy.leaveTimer) beginLeaving(enemy);
       if (enemy.leaving) {
         moveToward(enemy, enemy.exitTarget.x, enemy.exitTarget.y, Math.max(120, enemy.speed * 1.8), dt * slow);
       } else if (data.pattern === "stot") {
-        const dx = enemy.stotTarget.x - enemy.x, dy = enemy.stotTarget.y - enemy.y;
-        const length = Math.hypot(dx, dy);
-        const step = enemy.speed * dt * slow;
-        if (length <= step) {
-          enemy.x = enemy.stotTarget.x;
-          enemy.y = enemy.stotTarget.y;
-          enemy.vx = 0;
-          enemy.vy = 0;
-          if (!enemy.stotArrived) {
-            enemy.stotArrived = true;
-            enemy.stotArrivedAt = enemy.age;
-          }
-        } else {
-          enemy.vx = dx / length * enemy.speed;
-          enemy.vy = dy / length * enemy.speed;
-          enemy.x += enemy.vx * dt * slow;
-          enemy.y += enemy.vy * dt * slow;
-        }
+        enemy.vx = enemy.stotDirection.x * enemy.speed;
+        enemy.vy = enemy.stotDirection.y * enemy.speed;
+        enemy.x += enemy.vx * dt * slow;
+        enemy.y += enemy.vy * dt * slow;
       } else if (data.pattern === "merger") {
         if (Math.hypot(enemy.wanderTarget.x - enemy.x, enemy.wanderTarget.y - enemy.y) < 24) {
           enemy.wanderTarget = { x: 55 + Math.random() * 690, y: 55 + Math.random() * 690 };
@@ -2923,7 +2899,6 @@
     document.addEventListener("visibilitychange", () => { if (document.hidden) pauseGame(); });
     window.addEventListener("blur", pauseGame);
 
-    setMusicForWave(0);
     drawHud();
     if (new URLSearchParams(window.location.search).get("mode") === "endless") showEndlessMenu();
     else mainMenu();
