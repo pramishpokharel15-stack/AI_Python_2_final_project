@@ -432,7 +432,7 @@
     stats: {
       highWave: 0, wavesCompleted: 0, bossesDefeated: 0, enemiesDefeated: 0,
       enemiesExited: 0, survivalTime: 0, highestBoss: 0, highestDamage: 0,
-      rewardsEarned: 0, totalEnemiesEncountered: 0
+      rewardsEarned: 0, totalEnemiesEncountered: 0, checkpointWave: 0
     },
     upgrades: {
       damage: 0, maxHp: 0, movement: 0, fireRate: 0, cooldown: 0,
@@ -448,6 +448,7 @@
     Object.keys(stats).forEach(key => {
       stats[key] = Number.isFinite(Number(stats[key])) ? Math.max(0, Number(stats[key])) : 0;
     });
+    stats.checkpointWave = Math.min(100, Math.floor(stats.checkpointWave / 10) * 10);
     const upgrades = { ...fresh.upgrades, ...(value.upgrades || {}) };
     Object.keys(upgrades).forEach(key => {
       upgrades[key] = Math.min(10, Math.max(0, Math.floor(Number(upgrades[key]) || 0)));
@@ -555,6 +556,7 @@
     const s = endlessSave.stats;
     const setText = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
     setText("endlessHighWave", s.highWave);
+    setText("endlessCheckpoint", s.checkpointWave ? `Wave ${s.checkpointWave}` : "None");
     setText("endlessBosses", s.bossesDefeated);
     setText("endlessEncountered", s.totalEnemiesEncountered);
     setText("endlessWaves", s.wavesCompleted);
@@ -1179,18 +1181,24 @@
         bossHud.querySelector("span").textContent = (run.boss.name || currentZone().boss).toUpperCase();
       }
       const heading = document.getElementById("zoneHeading");
-      heading.textContent = `ZONE ${String(run.zone).padStart(2, "0")} · ${currentZone().name.toUpperCase()}`;
+      heading.textContent = run.mode === "endless"
+        ? "ENDLESS MODE · NO FINAL WAVE"
+        : `ZONE ${String(run.zone).padStart(2, "0")} · ${currentZone().name.toUpperCase()}`;
+      const skipCount = run.mode === "endless" ? run.endlessSkipStreak : save.skipStreak;
+      const skipLimit = run.mode === "endless" ? 5 : 3;
       const abilityHud = document.getElementById("abilityHud");
       abilityHud.innerHTML = [
-        ["skipWave", `Skip ${save.skipStreak}/3`, null], ["dash", "Dash", "dash"], ["slowMotion", "Slow", "slowMotion"],
+        ["skipWave", `Skip ${skipCount}/${skipLimit} · ${skipCount} skipped`, null], ["dash", "Dash", "dash"], ["slowMotion", "Slow", "slowMotion"],
         ["attack", "Attack", null], ["energyPulse", "Pulse", "energyPulse"], ["deflection", "Deflect", "deflection"], ["phaseShift", "Phase", "phaseShift"]
       ].filter(item => item[2] === null || upgradeLevel(item[2]) > 0)
         .map(item => `<span><kbd>${formatKey(save.keybinds[item[0]])}</kbd> ${item[1]}</span>`).join("") || "<span>Unlock abilities in the upgrade tree</span>";
       document.getElementById("skipKeyHint").textContent = formatKey(save.keybinds.skipWave);
+      document.getElementById("skipWaveStackHint").textContent = run.mode === "endless" ? "· max 5 skips before a boss clear" : "· max 3 in a row";
       document.getElementById("attackKeyHint").textContent = formatKey(save.keybinds.attack);
     }
     function startWave(wave = run.wave, zone = run.zone, refill = false, restoreStack = false) {
       ensureAudio();
+      run.mode = "campaign";
       run.zone = zone;
       save.zone = zone;
       run.wave = Math.max(1, Math.min(10, wave));
@@ -1326,7 +1334,7 @@
       extra.className = "guide-copy";
       const sections = [
         ["Movement and combat", `Move with WASD or the arrow keys, or drag inside the arena on a touch screen. Press ${formatKey(save.keybinds.attack)} to fire at the nearest enemy or boss.`],
-        ["Abilities and waves", `Use ${formatKey(save.keybinds.dash)} to dash, ${formatKey(save.keybinds.slowMotion)} for slow motion, ${formatKey(save.keybinds.energyPulse)} for an energy pulse, ${formatKey(save.keybinds.deflection)} to deflect shots, and ${formatKey(save.keybinds.phaseShift)} to phase shift when unlocked. Press ${formatKey(save.keybinds.skipWave)} during a regular wave to start the next wave without clearing current enemies or spawns. Up to three waves can overlap; a full clear resets the skip limit. Boss waves cannot be skipped.`],
+        ["Abilities and waves", `Use ${formatKey(save.keybinds.dash)} to dash, ${formatKey(save.keybinds.slowMotion)} for slow motion, ${formatKey(save.keybinds.energyPulse)} for an energy pulse, ${formatKey(save.keybinds.deflection)} to deflect shots, and ${formatKey(save.keybinds.phaseShift)} to phase shift when unlocked. In campaign, press ${formatKey(save.keybinds.skipWave)} during a regular wave to stack up to three waves; bosses cannot be skipped. In Endless Mode, stack up to five skips before defeating a boss. A boss clear resets the Endless skip limit.`],
         ["Stay safe", "Dodge contact attacks, warning lines, blasts, and enemy projectiles. Boss attacks can hurt you; your own projectiles damage bosses."],
         ["Enemies and tokens", "Enemies award a token when they exit. Stot moves twice as fast toward the position you were in when it spawned, then continues straight until it exits. Merger wanders from Zone 3 Wave 5 and can merge with compatible enemies; Merge Repulser also triggers merges on contact."],
         ["Progress and upgrades", "Survive ten waves per zone. Older enemy types remain in the spawn pool as you progress. Spend matching tokens in the shop for upgrades; five Stot tokens buy an extra heart. Collect 10 Merger tokens to unlock the Merge Lab, then spend 200 Chaser tokens to unlock Auto-dodge. Toggle Auto-dodge in Settings & audio."],
@@ -1345,7 +1353,7 @@
       drawHud();
       const extra = document.createElement("div");
       extra.className = "keybind-list";
-      const labels = { pause: "Pause / resume", dash: "Dash", attack: "Fire at enemies / boss", slowMotion: "Slow motion", energyPulse: "Energy pulse", deflection: "Projectile deflection", phaseShift: "Phase shift", skipWave: "Skip regular wave (max 3 in a row)" };
+      const labels = { pause: "Pause / resume", dash: "Dash", attack: "Fire at enemies / boss", slowMotion: "Slow motion", energyPulse: "Energy pulse", deflection: "Projectile deflection", phaseShift: "Phase shift", skipWave: "Skip wave (campaign max 3; Endless max 5)" };
       Object.keys(labels).forEach(id => {
         const row = document.createElement("div");
         row.className = "keybind-row";
@@ -1372,7 +1380,7 @@
         openKeybindSettings();
       });
       extra.append(reset);
-      showOverlay("Keybind settings", "Select an action, then press a key. Each action uses a distinct key. Clear a wave to reset the three-skip limit; bosses cannot be skipped.", [
+      showOverlay("Keybind settings", "Select an action, then press a key. Each action uses a distinct key. A campaign wave clear resets its three-skip limit; an Endless boss clear resets its five-skip limit.", [
         { label: "Back to menu", action: mainMenu, secondary: true }
       ], "CONTROLS", extra);
     }
@@ -1383,7 +1391,7 @@
       return Math.min(75, 35 + (wave - 10) * Math.ceil(1.25 + wave * 0.015));
     }
     function endlessUpgradeLevel(id) { return endlessSave.upgrades[id] || 0; }
-    function endlessMaxHealth() { return 3 + endlessUpgradeLevel("maxHp"); }
+    function endlessMaxHealth() { return 3 + upgradeLevel("maxHealth") + endlessUpgradeLevel("maxHp"); }
     function endlessEnemyPool(wave) {
       let pool = ENEMIES.filter(enemy => !enemy.id.startsWith("boss") && enemy.zone <= Math.min(5, 1 + Math.floor(wave / 8)));
       if (wave >= 5) pool = pool.concat(MERGES.map(recipe => ENEMY_BY_ID[recipe.result]).filter(Boolean));
@@ -1429,13 +1437,7 @@
       run.boss = null;
       run.bossLaser = null;
       run.bossTell = null;
-      const count = endlessEnemyCount(run.wave);
-      run.waveSpawns.push({
-        spawned: 0,
-        total: count,
-        spawnClock: 0.15,
-        candidates: endlessEnemyPool(run.wave).map(enemy => enemy.id)
-      });
+      addEndlessWaveSpawner(run.wave);
       player.maxHp = endlessMaxHealth();
       if (testerMode && adminMaxHp !== null) player.maxHp = adminMaxHp;
       if (player.hp <= 0 || typeof player.hp !== "number") player.hp = player.maxHp;
@@ -1445,7 +1447,7 @@
       player.vx = 0;
       player.vy = 0;
       player.invulnerable = 1;
-      player.shieldHits = endlessUpgradeLevel("shield");
+      player.shieldHits = upgradeLevel("shield") + endlessUpgradeLevel("shield");
       save.currentHp = player.hp;
       endlessSave.stats.highWave = Math.max(endlessSave.stats.highWave, run.wave);
       persistEndlessSave();
@@ -1453,12 +1455,22 @@
       drawHud();
       hideOverlay();
     }
+    function addEndlessWaveSpawner(wave) {
+      run.waveSpawns.push({
+        spawned: 0,
+        total: endlessEnemyCount(wave),
+        spawnClock: 0.15,
+        candidates: endlessEnemyPool(wave).map(enemy => enemy.id)
+      });
+    }
     function completeEndlessWave() {
       endlessSave.stats.wavesCompleted++;
       const bossDefeated = run._endlessBossDefeated || false;
       if (!bossDefeated) return;
       run._endlessBossDefeated = false;
       run.endlessSkipStreak = 0;
+      const checkpointReached = run.wave <= 100 && run.wave % 10 === 0;
+      if (checkpointReached) endlessSave.stats.checkpointWave = Math.max(endlessSave.stats.checkpointWave, run.wave);
       const bonus = run.wave >= 100 ? 100 : run.wave >= 50 ? 40 : run.wave >= 30 ? 20 : run.wave >= 20 ? 12 : run.wave >= 10 ? 8 : run.wave >= 5 ? 5 : 2;
       save.currencies.chaser = (save.currencies.chaser || 0) + bonus;
       save.currencies.boss5 = (save.currencies.boss5 || 0) + 1;
@@ -1472,7 +1484,9 @@
       run.state = "transition";
       run.transitionTimer = 1.8;
       setStateLabel("WAVE CLEAR");
-      announce(`Endless wave ${run.wave} clear · +${bonus} Chaser`);
+      announce(checkpointReached
+        ? `Checkpoint reached: Wave ${run.wave} · +${bonus} Chaser`
+        : `Endless wave ${run.wave} clear · +${bonus} Chaser`);
     }
     function showEndlessMenu() {
       run.mode = "endless";
@@ -1482,9 +1496,11 @@
       run.shots = [];
       run.boss = null;
       setStateLabel("ENDLESS");
+      drawHud();
       const stats = endlessSave.stats;
       const cosmetics = endlessSave.cosmetics.length ? endlessSave.cosmetics.join(", ") : "None yet";
       const start = () => startEndlessWave(1);
+      const resumeCheckpoint = () => startEndlessWave(Math.min(101, stats.checkpointWave + 1));
       const beginEndless = () => {
         if (save.zone === 1 && save.showEndlessWarning) {
           showOverlay("Endless Mode Warning", "Endless Mode is designed for more experienced players. You are still in Zone 1.", [
@@ -1499,12 +1515,17 @@
       const extra = document.createElement("div");
       extra.className = "guide-copy";
       extra.innerHTML = `<strong>High score:</strong> Wave ${stats.highWave}<br><strong>Highest boss:</strong> ${stats.highestBoss}<br><strong>Total enemies encountered:</strong> ${stats.totalEnemiesEncountered}<br><strong>Cosmetics:</strong> ${cosmetics}`;
-      showOverlay("Endless Mode", "Survive an expanding stream of enemies. Every wave contains a boss, and waves continue without limit.", [
+      const menuButtons = [
         { label: "Play Endless Mode", action: beginEndless },
         { label: "Records & achievements", action: showEndlessRecords, secondary: true },
         { label: "Endless upgrades", action: showEndlessUpgrades, secondary: true },
         { label: "Back to Main Menu", action: mainMenu, secondary: true }
-      ], "ENDLESS MODE", extra);
+      ];
+      if (stats.checkpointWave > 0) menuButtons.splice(1, 0, {
+        label: `Resume checkpoint · Wave ${stats.checkpointWave + 1}`,
+        action: resumeCheckpoint
+      });
+      showOverlay("Endless Mode", "Survive an expanding stream of enemies. Every wave contains a boss, and waves continue without limit. Checkpoints unlock every 10 waves, through Wave 100.", menuButtons, "ENDLESS MODE", extra);
     }
     function showEndlessRecords() {
       const s = endlessSave.stats;
@@ -1540,7 +1561,7 @@
         });
         extra.append(row);
       });
-      showOverlay("Endless Upgrades", `Chaser tokens: ${save.currencies.chaser || 0}. These upgrades affect Endless Mode only.`, [{ label: "Back", action: showEndlessMenu, secondary: true }], "SEPARATE PROGRESSION", extra);
+      showOverlay("Endless Upgrades", `Chaser tokens: ${save.currencies.chaser || 0}. Your campaign upgrades and abilities carry into Endless Mode; these upgrades add further bonuses to Endless runs.`, [{ label: "Back", action: showEndlessMenu, secondary: true }], "SEPARATE PROGRESSION", extra);
     }
     function mainMenu() {
       run.state = "idle";
@@ -1588,16 +1609,25 @@
     function skipWave() {
       if (run.mode === "endless") {
         if (!["active", "boss"].includes(run.state) || run.paused) return;
-        if (run.endlessSkipStreak >= 3) {
+        if (run.endlessSkipStreak >= 5) {
           announce("Complete an Endless wave before skipping again");
           return;
         }
         run.endlessSkipStreak++;
-        const nextWave = run.wave + 1;
+        const skippedWave = run.wave;
+        run.wave++;
+        if (run.boss) {
+          run.boss = null;
+          run.bossLaser = null;
+          run.bossTell = null;
+          run.state = "active";
+          setStateLabel("SURVIVE");
+        }
+        addEndlessWaveSpawner(run.wave);
         save.currentHp = player.hp;
         persist();
-        startEndlessWave(nextWave);
-        announce(`Endless wave ${nextWave - 1} skipped · ${run.endlessSkipStreak}/3`);
+        drawHud();
+        announce(`Endless wave ${skippedWave} skipped · ${run.endlessSkipStreak} waves stacked · ${run.endlessSkipStreak}/5`);
         return;
       }
       if (run.state !== "active" || run.wave >= 10 || run.paused) return;
@@ -1682,7 +1712,11 @@
       if (run.mode === "endless") {
         endlessSave.stats.highWave = Math.max(endlessSave.stats.highWave, run.wave);
         persistEndlessSave();
+        const checkpointButton = endlessSave.stats.checkpointWave > 0
+          ? [{ label: `Resume checkpoint · Wave ${endlessSave.stats.checkpointWave + 1}`, action: () => startEndlessWave(Math.min(101, endlessSave.stats.checkpointWave + 1)) }]
+          : [];
         showOverlay("Endless run ended.", `Highest wave reached: ${run.wave}. Bosses defeated: ${endlessSave.stats.bossesDefeated}. Survival time: ${Math.floor(endlessSave.stats.survivalTime)} seconds. Rewards earned: ${endlessSave.stats.rewardsEarned}.`, [
+          ...checkpointButton,
           { label: "Restart Endless", action: () => startEndlessWave(1) },
           { label: "Endless Menu", action: showEndlessMenu, secondary: true },
           { label: "Main Menu", action: mainMenu, secondary: true }
